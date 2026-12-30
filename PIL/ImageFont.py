@@ -6,8 +6,20 @@ import struct
 import sys
 
 try:
-    from _gfx import measure
-except ImportError:  # CPython: the same loop as _gfx's
+    from _gfx import measure, place
+except ImportError:  # CPython: the same loops as _gfx's
+    def place(text, chars, metrics, pen, y):
+        out = bytearray()
+        for ch in text:
+            i = chars.find(ch)
+            if i < 0:
+                continue
+            adv, x0, y0, w, h, off = struct.unpack_from("<HhhBBI", metrics, i * _REC)
+            if w and h:
+                out += struct.pack("<hhBBI", pen + x0, y + y0, w, h, off)
+            pen += adv
+        return bytes(out)
+
     def measure(text, chars, metrics):
         pen, box = 0, None
         for ch in text:
@@ -79,6 +91,11 @@ class FreeTypeFont:
         ox, oy = self.offset(text, anchor, measured)
         length, box = measured[0], measured[1] or (0, 0, 0, 0)
         return (min(0, box[0]) + ox, box[1] + oy, max(length, box[2]) + ox, box[3] + oy)
+
+    def placed(self, text, x, y, anchor=None):
+        """glyphs() packed `<hhBBI` each, for _gfx.glyphs."""
+        ox, oy = self.offset(text, anchor)
+        return place(text, self.chars, self.metrics, x + ox, y + oy)
 
     def glyphs(self, text, x, y, anchor=None):
         """(x, y, w, h, offset) of each inked glyph of `text` drawn at (x, y) with `anchor`."""

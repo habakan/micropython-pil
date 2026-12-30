@@ -484,6 +484,36 @@ static mp_obj_t gfx_measure(mp_obj_t text_in, mp_obj_t chars_in, mp_obj_t metric
 }
 static MP_DEFINE_CONST_FUN_OBJ_3(gfx_measure_obj, gfx_measure);
 
+/* ImageDraw's text op: each inked glyph of text with its baseline-left origin at (x, y), as `<hhBBI` */
+static mp_obj_t gfx_place(size_t n_args, const mp_obj_t *args) {
+    size_t tn, cn;
+    const uint8_t *t = (const uint8_t *)mp_obj_str_get_data(args[0], &tn), *te = t + tn;
+    const uint8_t *cs = (const uint8_t *)mp_obj_str_get_data(args[1], &cn), *ce = cs + cn;
+    mp_buffer_info_t m;
+    mp_get_buffer_raise(args[2], &m, MP_BUFFER_READ);
+    int pen = mp_obj_get_int(args[3]), y = mp_obj_get_int(args[4]);
+    vstr_t out;
+    vstr_init(&out, tn * 10);
+    while (t < te) {
+        uint32_t ch = utf8_next(&t);
+        const uint8_t *q = cs;
+        size_t i = 0;
+        bool found = false;
+        while (q < ce && !(found = utf8_next(&q) == ch)) i++;
+        if (!found || i * 12 + 12 > m.len) continue;
+        const uint8_t *g = (const uint8_t *)m.buf + i * 12;
+        int gx = pen + (int16_t)(g[2] | g[3] << 8), gy = y + (int16_t)(g[4] | g[5] << 8);
+        if (g[6] && g[7]) {
+            uint8_t *o = (uint8_t *)vstr_add_len(&out, 10);
+            o[0] = gx, o[1] = gx >> 8, o[2] = gy, o[3] = gy >> 8, o[4] = g[6], o[5] = g[7];
+            memcpy(o + 6, g + 8, 4);
+        }
+        pen += g[0] | g[1] << 8;
+    }
+    return mp_obj_new_bytes_from_vstr(&out);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(gfx_place_obj, 5, 5, gfx_place);
+
 
 static const mp_rom_map_elem_t globals[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR__gfx) },
@@ -496,6 +526,7 @@ static const mp_rom_map_elem_t globals[] = {
     { MP_ROM_QSTR(MP_QSTR_shape), MP_ROM_PTR(&gfx_shape_obj) },
     { MP_ROM_QSTR(MP_QSTR_glyphs), MP_ROM_PTR(&gfx_glyphs_obj) },
     { MP_ROM_QSTR(MP_QSTR_measure), MP_ROM_PTR(&gfx_measure_obj) },
+    { MP_ROM_QSTR(MP_QSTR_place), MP_ROM_PTR(&gfx_place_obj) },
     { MP_ROM_QSTR(MP_QSTR_shade), MP_ROM_PTR(&gfx_shade_obj) },
     { MP_ROM_QSTR(MP_QSTR_colour), MP_ROM_PTR(&gfx_colour_obj) },
     { MP_ROM_QSTR(MP_QSTR_save), MP_ROM_PTR(&gfx_save_obj) },

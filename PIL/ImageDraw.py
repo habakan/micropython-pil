@@ -250,11 +250,7 @@ def _less(x0, y0, x1, y1, holes):
 
 def text_op(x, y, text, font, c, anchor):
     """A text op, with its glyphs placed once here, `<hhBBI` each, for _gfx.glyphs to draw in every band."""
-    import struct
-    placed = bytearray()
-    for gx, gy, w, h, off in font.glyphs(text, x, y, anchor):
-        placed += struct.pack("<hhBBI", gx, gy, w, h, off)
-    return ("text", x, y, text, font, c, anchor, bytes(placed))
+    return ("text", x, y, text, font, c, anchor, font.placed(text, x, y, anchor))
 
 
 def _box(xy):
