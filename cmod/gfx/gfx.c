@@ -435,6 +435,55 @@ static mp_obj_t gfx_colour(mp_obj_t r, mp_obj_t g, mp_obj_t b) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_3(gfx_colour_obj, gfx_colour);
 
+/* The next code point of UTF-8 text at *p, advancing *p */
+static uint32_t utf8_next(const uint8_t **p) {
+    uint32_t c = *(*p)++;
+    int more = c >= 0xf0 ? 3 : c >= 0xe0 ? 2 : c >= 0xc0 ? 1 : 0;
+    c &= more == 3 ? 7 : more == 2 ? 15 : more == 1 ? 31 : 127;
+    while (more--) c = c << 6 | (*(*p)++ & 63);
+    return c;
+}
+
+/* ImageFont's per-character loop: (advance, ink box or None) of text, from a font's CHARS and METRICS */
+static mp_obj_t gfx_measure(mp_obj_t text_in, mp_obj_t chars_in, mp_obj_t metrics_in) {
+    size_t tn, cn;
+    const uint8_t *t = (const uint8_t *)mp_obj_str_get_data(text_in, &tn), *te = t + tn;
+    const uint8_t *cs = (const uint8_t *)mp_obj_str_get_data(chars_in, &cn), *ce = cs + cn;
+    mp_buffer_info_t m;
+    mp_get_buffer_raise(metrics_in, &m, MP_BUFFER_READ);
+    int pen = 0, x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    bool ink = false;
+    while (t < te) {
+        uint32_t ch = utf8_next(&t);
+        const uint8_t *q = cs;
+        size_t i = 0;
+        bool found = false;
+        while (q < ce && !(found = utf8_next(&q) == ch)) i++;
+        if (!found || i * 12 + 12 > m.len) continue; /* a character the bitmaps lack has no advance */
+        const uint8_t *g = (const uint8_t *)m.buf + i * 12;
+        int adv = g[0] | g[1] << 8, gx = (int16_t)(g[2] | g[3] << 8), gy = (int16_t)(g[4] | g[5] << 8), w = g[6], h = g[7];
+        if (w && h) {
+            int bx0 = pen + gx, by0 = gy, bx1 = bx0 + w, by1 = gy + h;
+            if (!ink) x0 = bx0, y0 = by0, x1 = bx1, y1 = by1, ink = true;
+            else {
+                if (bx0 < x0) x0 = bx0;
+                if (by0 < y0) y0 = by0;
+                if (bx1 > x1) x1 = bx1;
+                if (by1 > y1) y1 = by1;
+            }
+        }
+        pen += adv;
+    }
+    mp_obj_t box = mp_const_none;
+    if (ink) {
+        mp_obj_t b[4] = {MP_OBJ_NEW_SMALL_INT(x0), MP_OBJ_NEW_SMALL_INT(y0), MP_OBJ_NEW_SMALL_INT(x1), MP_OBJ_NEW_SMALL_INT(y1)};
+        box = mp_obj_new_tuple(4, b);
+    }
+    mp_obj_t r[2] = {MP_OBJ_NEW_SMALL_INT(pen), box};
+    return mp_obj_new_tuple(2, r);
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(gfx_measure_obj, gfx_measure);
+
 
 static const mp_rom_map_elem_t globals[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR__gfx) },
@@ -446,6 +495,7 @@ static const mp_rom_map_elem_t globals[] = {
     { MP_ROM_QSTR(MP_QSTR_band), MP_ROM_PTR(&gfx_band_obj) },
     { MP_ROM_QSTR(MP_QSTR_shape), MP_ROM_PTR(&gfx_shape_obj) },
     { MP_ROM_QSTR(MP_QSTR_glyphs), MP_ROM_PTR(&gfx_glyphs_obj) },
+    { MP_ROM_QSTR(MP_QSTR_measure), MP_ROM_PTR(&gfx_measure_obj) },
     { MP_ROM_QSTR(MP_QSTR_shade), MP_ROM_PTR(&gfx_shade_obj) },
     { MP_ROM_QSTR(MP_QSTR_colour), MP_ROM_PTR(&gfx_colour_obj) },
     { MP_ROM_QSTR(MP_QSTR_save), MP_ROM_PTR(&gfx_save_obj) },
