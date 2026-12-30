@@ -165,14 +165,22 @@ def _arc(x0, y0, x1, y1, start, end, c, width, dx, dy, clip):
             _fill(dx + x, dy + y, dx + x + 1, dy + y + 1, c, clip)
 
 
+_colours = {}  # what _c made of each colour: screens give the same few, mostly as "#rrggbb"
+
+
 class ImageDraw:
     def __init__(self, im, mode=None):
         self.im = im
         self.mode = im.mode
 
     def _c(self, c):
-        v = _Image.rgba(c, self.mode)
-        return None if v is None or not v[3] else _Image.c332(v)
+        key = (c if not isinstance(c, list) else tuple(c), self.mode)
+        if key not in _colours:
+            if len(_colours) > 64:
+                _colours.clear()
+            v = _Image.rgba(c, self.mode)
+            _colours[key] = None if v is None or not v[3] else _Image.c332(v)
+        return _colours[key]
 
     def rectangle(self, xy, fill=None, outline=None, width=1):
         x0, y0, x1, y1 = _box(xy)
@@ -250,11 +258,7 @@ def _less(x0, y0, x1, y1, holes):
 
 def text_op(x, y, text, font, c, anchor):
     """A text op, with its glyphs placed once here, `<hhBBI` each, for _gfx.glyphs to draw in every band."""
-    import struct
-    placed = bytearray()
-    for gx, gy, w, h, off in font.glyphs(text, x, y, anchor):
-        placed += struct.pack("<hhBBI", gx, gy, w, h, off)
-    return ("text", x, y, text, font, c, anchor, bytes(placed))
+    return ("text", x, y, text, font, c, anchor, font.placed(text, x, y, anchor))
 
 
 def _box(xy):
